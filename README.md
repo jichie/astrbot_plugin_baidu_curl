@@ -1,136 +1,200 @@
+<div align="center">
+
+<img src="./logo.png" alt="百度网盘直链下载助手 Logo" width="128" />
+
 # 百度网盘 cURL 下载助手
 
-> 发送百度网盘分享链接，自动转存、提取直链并整理文件
+**发送百度网盘分享链接，自动按需转存、提取直链、生成 cURL 命令或推送至 Motrix 不限速下载**
 
-## 📦 安装方法
+[![Version](https://img.shields.io/badge/version-v8.6.1-blue.svg)](./CHANGELOG.md)
+[![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-7c3aed.svg)](https://github.com/AstrBotDevs/AstrBot)
+[![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](./requirements.txt)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
-1. 确保已安装 [AstrBot](https://github.com/AstrBotDevs/AstrBot)
-2. 将插件复制到 AstrBot 的插件目录（你也可以使用 AstrBot 的插件管理器安装，或下载本项目上传压缩包）
-3. 重启 AstrBot 或使用热加载命令
+[✨ 核心特性](#-核心特性) · [📋 前置依赖](#-前置依赖) · [📦 安装方法](#-安装方法) · [⚙️ 配置说明](#️-配置说明) · [🚀 使用指南](#-使用指南) · [🔧 工作原理](#-工作原理) · [🐛 常见问题](#-常见问题)
+
+</div>
 
 ---
 
-## ✨ 功能
+## ✨ 核心特性
 
-- 📦 **内置转存** - 直接用百度网盘 Cookie 转存分享文件到自己网盘，无需额外服务
-- 🔗 **提取直链** - 通过 filemetas API 获取百度直链
-- 🔧 **生成命令** - 生成完整的 cURL 下载命令
-- 🔑 **自动刷新** - 从 OpenList 获取并刷新 OAuth token
-- 📁 **文件整理** - 自动移动 sharelink 及日期目录到 `/来自Bot`
-- ⏱️ **时间过滤** - 基于 `server_mtime` 只匹配本次转存的文件，防止提取旧文件
-- 🔍 **智能扫描** - 自动发现 sharelink 和日期目录
-- 🗑️ **过期清理** - 可配置自动删除 `/来自Bot` 中超过保留时长的文件
-- 📂 **多文件选择** - 转存后如有多个文件，可让用户选择要提取直链的文件
-- 🚀 **推送下载器** - 提取直链后推送到 Motrix（aria2 RPC），自动携带 UA + BDUSS Cookie 实现会员不限速下载（参考[网盘直链下载助手](https://greasyfork.org/zh-CN/scripts/512125)油猴脚本）
-- 🔀 **三种模式** - 只提取直链 / 直接推送 / 显示直链后询问是否推送
-- 🔒 **推送白名单** - 推送功能独立白名单，与提取直链权限分离
+- **📦 内置 Cookie 转存**：直接使用百度网盘 Cookie 完成转存，无需部署额外的第三方转存服务。
+- **🔗 提取直链与生成命令**：集成 OpenList 自动刷新 `access_token`（1 小时缓存 + 过期自动重试），通过 `filemetas` API 提取直链并生成完整 `cURL` 下载命令（支持关闭命令仅输出裸直链）。
+- **📂 智能多文件与目录浏览**：先列出分享内容、选定后再转存，节省网盘空间；支持阿拉伯数字、中文数字及范围混选（如 `1-4 7-9`、`一到四`），超大分享可开启**目录浏览模式**逐级进入文件夹挑选。
+- **🚀 推送至 Motrix 下载器**：支持 `link_only` / `push_only` / `link_and_push` 三种模式；通过 aria2 JSON-RPC 推送时自动携带 `User-Agent: pan.baidu.com` 与 `BDUSS` Cookie，会员账号可实现不限速下载。
+- **📁 自动整理与过期清理**：基于 `server_mtime`（300 秒窗口）精准匹配本次转存文件并处理重名副本；自动将 `sharelink` 与日期目录整理至 `save_dir`、清理空目录，并支持按保留时长清理过期文件。
+- **🔒 安全隔离与配置热更新**：`allow_sessions` 与 `push_whitelist` 双重独立白名单；等待选择或推送确认时静默放行普通聊天；面板保存或修改配置后无需重启即刻生效。
+
+---
 
 ## 📋 前置依赖
 
-| 服务 | 用途 | 说明 |
-|------|------|------|
-| **百度网盘 Cookie** | 转存文件 | 填入 `baidu_cookies` 配置项 |
-| **OpenList/AList** | 获取 refresh_token 凭证 | [GitHub](https://github.com/AlistGo/alist) |
+| 组件 / 凭证 | 是否必需 | 用途说明 | 获取 / 项目地址 |
+| :--- | :---: | :--- | :--- |
+| **AstrBot** | 必需 | 插件运行宿主环境 | [AstrBotDevs/AstrBot](https://github.com/AstrBotDevs/AstrBot) |
+| **百度网盘 Cookie** | 必需 | 内置转存及 Motrix 推送鉴权（自动提取 `BDUSS` / `STOKEN`） | 登录 [pan.baidu.com](https://pan.baidu.com) 获取 |
+| **OpenList / AList** | 必需（提取直链） | 挂载百度网盘以获取并刷新 `access_token`、移动目录 | [AlistGo/alist](https://github.com/AlistGo/alist) |
+| **Motrix（aria2 RPC）** | 可选 | 接收直链推送进行后台高速下载 | [Motrix](https://motrix.app/) |
 
-### 获取 Cookie
+> [!TIP]
+> **如何获取百度网盘 Cookie？**
+> 1. 使用浏览器登录网页版 [pan.baidu.com](https://pan.baidu.com)。
+> 2. 按 `F12` 打开开发者工具，切换到 **Network（网络）** 面板并刷新页面。
+> 3. 点击任意发往 `pan.baidu.com` 的请求，在 **Request Headers** 中找到 `Cookie` 并复制完整字符串。
+> 4. 将完整字符串粘贴至插件配置项 `baidu_cookies`，插件会自动解析其中的 `BDUSS` 和 `STOKEN`。
 
-1. 浏览器登录 [pan.baidu.com](https://pan.baidu.com)
-2. 按 F12 打开开发者工具
-3. Network → 刷新页面 → 点击任意请求 → Headers → Cookie
-4. 复制完整 Cookie 字符串，粘贴到 `baidu_cookies` 配置项
-5. 插件会自动提取 BDUSS 和 STOKEN
+---
 
-## ⚙️ 配置项
+## 📦 安装方法
 
-安装完成后，在 AstrBot 管理面板中配置以下参数：
+### 方式一：通过 AstrBot 面板安装（推荐）
 
-| 配置项 | 说明 | 示例 |
-|--------|------|------|
-| `baidu_cookies` | 百度网盘 Cookie | 粘贴完整 Cookie 字符串 |
-| `save_dir` | 转存目标目录 | `/来自Bot` |
-| `openlist_url` | OpenList 地址 | `http://192.168.1.100:5244` |
-| `openlist_user` | OpenList 用户名 | `admin` |
-| `openlist_pass` | OpenList 密码 | - |
-| `openlist_pan_path` | OpenList 百度网盘挂载路径 | `/百度` |
-| `show_curl_command` | 显示 cURL 命令 | `true` |
-| `allow_sessions` | 允许的会话列表 | 留空则所有会话禁用 |
-| `file_retention_hours` | 文件保留时长（小时） | `24`（0 = 禁用自动清理） |
-| `enable_file_selection` | 多文件时允许用户选择 | `true`（关闭则全部提取直链） |
-| `push_mode` | 推送模式 | `link_only` / `push_only` / `link_and_push` |
-| `push_whitelist` | 推送白名单（与 allow_sessions 独立） | 留空则禁止推送 |
-| `motrix_rpc_url` | Motrix RPC 地址 | `http://127.0.0.1:16800/jsonrpc` |
-| `motrix_rpc_token` | Motrix RPC 密钥 | 无则留空（非本机 RPC 强烈建议设置，否则 BDUSS 明文过网） |
-| `motrix_download_dir` | Motrix 下载保存目录 | 留空用默认 |
+1. 打开 AstrBot 管理面板，进入 **插件管理 → 安装插件**。
+2. 输入本仓库地址：`https://github.com/jichie/astrbot_plugin_baidu_curl` 或上传项目压缩包。
+3. 安装完成后，按照下方 [配置说明](#️-配置说明) 填写必要参数即可使用。
 
-## 🚀 使用方法
+### 方式二：手动安装
 
-直接发送百度网盘分享链接：
+```bash
+# 进入 AstrBot 的 plugins 目录
+cd /path/to/AstrBot/data/plugins
 
+# 克隆本仓库
+git clone https://github.com/jichie/astrbot_plugin_baidu_curl.git
+
+# 安装 Python 依赖（需 curl_cffi >= 0.7.0）
+pip install -r astrbot_plugin_baidu_curl/requirements.txt
 ```
+
+安装后重启 AstrBot 或在面板中重载插件。
+
+---
+
+## ⚙️ 配置说明
+
+在 AstrBot 管理面板中打开本插件设置，所有配置均支持 **热更新**（v8.6.1+ 保存后下一次交互即生效，无需重载插件）。
+
+> [!CAUTION]
+> **安全警告（必读）**
+> - **`allow_sessions` 默认为空**：为防止网盘凭证泄露，留空时会拦截所有会话请求，请仅添加可信的群号或用户 ID。
+> - **直链包含 `access_token`**：该凭证有效期约 30 天且可操作整个网盘。群聊场景强烈建议将 `push_mode` 设为 `push_only` 配合 `push_whitelist` 使用，避免直链暴露在聊天记录中。
+
+### 1. 基础与权限配置
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :---: | :---: | :--- |
+| `baidu_cookies` | `string` | `""` | **必填**。浏览器完整百度网盘 Cookie 字符串（自动提取 `BDUSS`、`STOKEN`） |
+| `allow_sessions` | `list` | `[]` | **必填**。允许触发插件的会话 `session_id` 白名单；留空则全部禁用 |
+| `save_dir` | `string` | `"/来自Bot"` | 转存及自动整理后的目标目录 |
+| `show_curl_command` | `bool` | `true` | 是否输出完整 `cURL` 下载命令；关闭时仅输出文件名与直链 URL |
+
+### 2. OpenList 与文件清理配置
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :---: | :---: | :--- |
+| `openlist_url` | `string` | `""` | OpenList 服务地址，如 `http://192.168.1.100:5244` |
+| `openlist_user` | `string` | `""` | OpenList 登录用户名 |
+| `openlist_pass` | `string` | `""` | OpenList 登录密码 |
+| `openlist_pan_path` | `string` | `"/百度"` | 百度网盘在 OpenList 中的挂载路径 |
+| `file_retention_hours` | `int` | `0` | `save_dir` 内文件的保留时长（小时），超出自动删除；`0` 表示禁用清理 |
+
+### 3. 文件选择与浏览模式配置
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :---: | :---: | :--- |
+| `enable_file_selection` | `bool` | `true` | 分享包含多个文件时是否先列出清单供用户选择；关闭则全部转存提取 |
+| `folder_browse_threshold` | `int` | `0` | 目录浏览模式触发阈值。`0` 为关闭（始终平铺列出）；设为 `N`（最小生效值 `2`）表示文件数超过 `N` 时进入逐级目录浏览模式 |
+
+### 4. Motrix 下载器推送配置
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :---: | :---: | :--- |
+| `push_mode` | `string` | `"link_only"` | 推送模式：`link_only`（只提取直链）/ `push_only`（提取后自动推送）/ `link_and_push`（输出直链后询问确认） |
+| `push_whitelist` | `list` | `[]` | 推送功能独立白名单（与 `allow_sessions` 隔离），留空则所有会话均禁止推送 |
+| `motrix_rpc_url` | `string` | `""` | Motrix aria2 JSON-RPC 地址，如 `http://127.0.0.1:16800/jsonrpc`；留空禁用推送 |
+| `motrix_rpc_token` | `string` | `""` | Motrix RPC 密钥（**非本机 RPC 强烈建议设置**，防止 `BDUSS` 明文经过网络） |
+| `motrix_download_dir` | `string` | `""` | Motrix 下载保存目录（如 `/downloads`）；留空则使用 Motrix 默认目录 |
+
+---
+
+## 🚀 使用指南
+
+### 1. 发送分享链接
+
+直接在允许的会话中发送百度网盘分享链接（支持带提取码的常见格式，如 `提取码:`、`密码:`、`pwd=` 等）：
+
+```text
 https://pan.baidu.com/s/1xxxxxxx 提取码:xxxx
 ```
 
-插件会自动完成以下流程：
+> [!NOTE]
+> 为避免与其他影视转存插件冲突，消息若以 `电影`、`电视剧`、`动漫`、`综艺`、`纪录片`、`movie`、`tv`、`anime`、`动画`、`转存` 开头，本插件会自动跳过。
 
-1. 📦 用百度网盘 Cookie 转存文件
-2. ⏳ 等待转存完成（5秒）
-3. 🔍 从百度网盘扫描实际文件（时间过滤 + 智能目录发现）
-4. 📂 如有多个文件且开启 `enable_file_selection`，列出编号列表等待用户选择
-5. 🔑 刷新百度 access_token
-6. 🔗 提取百度直链（仅对选中的文件）
-7. 📁 移动 sharelink 和日期目录到 `/来自Bot`
-8. 🧹 清理空目录
-9. 🗑️ 清理 `/来自Bot` 中的过期文件（如已配置）
-10. 🔧 输出 cURL 下载命令
+### 2. 多文件选择（平铺模式）
 
-### 📂 多文件选择
+当开启 `enable_file_selection` 且分享包含多个文件（未达到目录浏览阈值）时，插件会先获取文件列表等待选择，**仅转存选中的文件**：
 
-当分享链接包含多个文件且 `enable_file_selection` 开启时：
-
-```
-✅ 转存成功！
-📁 /sharelink.xxxxx
-📄 file1.flac, file2.mp3, file3.jpg
-
-📂 共找到 3 个文件，请选择要提取直链的文件：
+```text
+📂 共 5 个文件，请选择要转存并提取直链的文件：
 
 1. file1.flac（30.0MB）
 2. file2.mp3（8.2MB）
 3. file3.jpg（512.0KB）
+4. file4.pdf（12.4MB）
+5. file5.zip（128.0MB）
 
 💡 回复数字选择（多个用空格/逗号分隔，如 1 3）
+💡 支持范围：1-4、7-9（中间隔着的也行），也可写 1到4、一到四
 💡 回复 0 或 all 选择全部
 ⏱️ 120秒内有效
 ```
 
-- 回复 `1` 选择第一个文件
-- 回复 `1 3` 或 `1,3` 选择多个文件
-- 回复 `0`、`all`、`全部` 或 `所有` 选择全部文件
-- 120 秒内未选择自动取消，重新发送链接即可
-- 发送新的分享链接会自动取消上次选择
+| 指令格式 | 示例 | 说明 |
+| :--- | :--- | :--- |
+| **单选 / 多选** | `1` / `1 3` / `1,3` / `1、3` | 空格、逗号、顿号均可分隔 |
+| **连续范围** | `1-4` / `1~4` / `1到4` / `1至4` | 支持多段范围与单数混写，如 `1-3 5` |
+| **中文数字** | `一到四` / `一至三` / `二十三` | 支持零〇一二两三四五六七八九十百，可与阿拉伯数字混写 |
+| **全选** | `0` / `all` / `全部` / `所有` | 选中分享内的全部文件 |
+| **打断 / 超时** | 发送新分享链接 / 超过 120 秒 | 发送新链接自动取消上次选择；120 秒超时静默清理，无关消息静默放行 |
 
-### 🚀 推送到下载器（Motrix）
+### 3. 目录浏览模式（大分享推荐）
 
-`push_mode` 三种模式：
+设置 `folder_browse_threshold`（例如 `10`）后，遇到超大分享会自动切换为逐级文件夹浏览，避免长列表刷屏：
 
-| 模式 | 行为 |
-|------|------|
-| `link_only` | 只提取直链（原行为） |
-| `push_only` | 提取直链后自动推送到下载器，无需确认 |
-| `link_and_push` | 显示直链后再询问是否推送（回复 `y` 推送 / `n` 跳过，60 秒内有效） |
+```text
+📂 根目录（分享共 42 个文件）
 
-**推送白名单**：`push_whitelist` 与 `allow_sessions` 相互独立。留空则所有会话均禁止推送（提取直链不受影响）；填写群号/用户 ID 后仅白名单内会话可触发推送。
+1. 📁 无损专辑（18 个文件）
+2. 📁 MV合集（23 个文件）
+3. 📄 曲目清单.txt（4.2KB）
 
-**Motrix**：
-1. 打开 Motrix → 设置 → RPC 服务 → 开启 RPC 服务（默认端口 16800）
-2. 配置 `motrix_rpc_url`：`http://127.0.0.1:16800/jsonrpc`
-3. 如设置了 RPC 密钥，填入 `motrix_rpc_token`
-
-**会员不限速说明**：推送时自动携带 `User-Agent: pan.baidu.com`（与插件生成的 cURL 命令一致，固定值）和 `BDUSS` Cookie。Motrix/aria2 会用这些请求头实际请求百度直链，效果与在终端粘贴 cURL 命令相同，会员账号可不限速下载。
-
-## 📝 输出示例
-
+💡 回复数字：选中/取消该项；数字加 / 或 d：进入文件夹（如 1/）
+💡 1-4 7-9 范围混选；回复 0 或 all 选中本层全部；再发一次可取消
+💡 回复 取消 或 清空：清空全部已选项
+💡 选好后回复 ok 或 完成：开始转存
+⏱️ 120秒内有效
 ```
+
+| 浏览指令 | 说明 |
+| :--- | :--- |
+| `数字/` 或 `数字d` | 进入对应编号的文件夹（如 `1/` 或 `1d`） |
+| `b` / `back` / `返回` / `上级` | 返回上一级目录 |
+| `r` / `root` / `根目录` | 直接回到根目录（保留已选项） |
+| `数字` / `范围` / `0` / `all` | 选中或取消当前层项目（文件或整个文件夹均可，支持再次发送取消） |
+| `取消` / `cancel` / `清空` / `重选` | 清空全部已选项，保持当前浏览位置 |
+| `ok` / `完成` / `确认` / `转存` | 确认并开始批量转存所选文件与文件夹 |
+
+### 4. 输出示例与 cURL 格式
+
+<details>
+<summary>点击展开完整输出与 cURL 命令说明</summary>
+
+**聊天输出示例：**
+
+```text
+🔍 surl=xxxxxxx 提取码=xxxx
+📋 获取分享文件列表...
 📦 转存中...
 ✅ 转存成功！
 📁 /来自Bot
@@ -138,140 +202,131 @@ https://pan.baidu.com/s/1xxxxxxx 提取码:xxxx
 🔑 刷新百度 token...
 🔗 获取百度直链...
 📁 移动文件夹到 /来自Bot...
-✅ 文件夹已移动到 /来自Bot
 🔧 cURL 命令:
 
 📄 文件名.flac:
 curl -L -o "文件名.flac" -H "User-Agent:pan.baidu.com" "https://d.pcs.baidu.com/file/xxx..."
+
+✅ sharelink 文件夹已移动到 /来自Bot
 ```
 
-## 📝 cURL 命令格式
+**生成的 cURL 命令格式：**
 
 ```bash
-curl -L -o "文件名.mp4" \
-  -H "User-Agent:pan.baidu.com" \
-  "https://d.pcs.baidu.com/file/xxx?...&access_token=xxx"
+curl -L -o "文件名.mp4" -H "User-Agent:pan.baidu.com" "https://d.pcs.baidu.com/file/xxx?...&access_token=xxx"
 ```
 
-- `-L`：跟随重定向
-- `-o`：指定输出文件名
-- `-H "User-Agent:pan.baidu.com"`：大文件（>20MB）必须用此 User-Agent
-- ⚠️ 命令中包含完整 `access_token`（有效期约 30 天，可用于访问整个网盘）。建议仅在私聊或可信会话中显示，群聊场景推荐改用 `push_only` 模式，直链只进下载器不出现在聊天记录
+- `-L`：自动跟随重定向。
+- `-o`：指定保存的文件名。
+- `-H "User-Agent:pan.baidu.com"`：大文件（`>20MB`）及会员不限速下载必需的请求头。
+
+</details>
+
+### 5. 推送到 Motrix 下载器
+
+1. 打开 **Motrix → 设置 → 进阶设置 → RPC 服务**，开启 RPC 服务（默认端口 `16800`）。
+2. 在插件中配置 `motrix_rpc_url`（如 `http://127.0.0.1:16800/jsonrpc`）、`motrix_rpc_token`（如已设置）以及目标会话的 `push_whitelist`。
+3. 按需选择 `push_mode`：
+
+| 模式 | 行为说明 |
+| :--- | :--- |
+| `link_only` | 仅提取直链并输出结果，不触发推送 |
+| `push_only` | 提取直链后自动推送到 Motrix（适合群聊场景隐藏敏感直链，或配合 `show_curl_command: false` 使用） |
+| `link_and_push` | 输出直链后询问是否推送；仅识别 `y`（推送）或 `n`（跳过），60 秒内有效，超时静默作废 |
+
+> [!NOTE]
+> **会员不限速原理**：插件通过 `aria2.addUri` 推送任务时，会自动写入固定 `User-Agent: pan.baidu.com` 与当前 `BDUSS` Cookie，使下载器以与终端 `cURL` 完全一致的鉴权请求百度直链，从而实现网盘会员不限速下载。
+
+---
 
 ## 🔧 工作原理
 
-1. **转存文件** - 用百度网盘 Cookie 调用 `share/verify` + `share/transfer` 接口转存
-2. **扫描文件** - 使用百度网盘 API 扫描实际文件，通过 `server_mtime` 时间过滤避免匹配旧文件
-3. **提取直链** - 通过 filemetas API 获取下载直链
-4. **移动文件** - 通过 OpenList API 移动 sharelink 文件夹；通过百度 filemanager API 清理空目录
-5. **过期清理** - 扫描 `/来自Bot`，删除超过 `file_retention_hours` 的文件
+```mermaid
+flowchart LR
+    A[发送分享链接] --> B[解析 surl 与提取码]
+    B --> C[读取分享页文件列表]
+    C --> D{开启多文件选择?}
+    D -- 是 --> E[平铺选择 / 目录浏览模式]
+    D -- 否 / 单文件 --> F[Cookie 转存选中文件]
+    E --> F
+    F --> G[server_mtime 时间过滤扫描]
+    G --> H[OpenList 刷新 access_token]
+    H --> I[filemetas API 获取直链]
+    I --> J[整理目录至 save_dir 并清理过期文件]
+    J --> K{push_mode 分流}
+    K -- link_only --> L[输出直链 / cURL]
+    K -- push_only --> M[推送至 Motrix RPC]
+    K -- link_and_push --> N[输出并等待 y/n 确认推送]
+```
+
+1. **解析与列出**：识别百度网盘分享链接及提取码，利用内置 Cookie 读取分享文件树（不提前转存）。
+2. **转存与扫描**：仅转存用户选中的文件/目录；通过 `server_mtime`（300 秒窗口）与重名副本兜底策略精确锁定本次转存文件。
+3. **鉴权与提链**：登录 OpenList 获取并缓存 `access_token`（1 小时 TTL，失效自动重试），调用百度 `filemetas` 接口提取下载直链。
+4. **整理与清理**：将日期目录与 `sharelink` 文件夹移动至 `save_dir` 并清理空目录；若 `file_retention_hours > 0`，自动清理超出保留期的历史文件。
+5. **输出或推送**：按 `show_curl_command`、`push_mode` 与 `push_whitelist` 规则输出 cURL 命令或向 Motrix 发送消毒后的文件名与高速下载任务。
+
+---
 
 ## ⚠️ 注意事项
 
-- access_token 有效期约 30 天（非 8 小时；8 小时是直链本身的有效期），插件会从 OpenList 自动加载
-- 直链有效期约 8 小时
-- BDUSS/STOKEN Cookie 可能过期，需定期更新
-- OpenList 需要挂载百度网盘
-- 文件会自动整理到 `save_dir` 目录下
-- 过期文件清理需设置 `file_retention_hours > 0`
-- 直链 URL 含 access_token：群聊显示完整命令会让所有成员拿到可操作整个网盘的凭证，群聊场景建议 `push_only` 模式
+- **有效期限**：`access_token` 有效期约 30 天（插件通过 OpenList 自动刷新），单条提取直链有效期约 8 小时。
+- **Cookie 维护**：`BDUSS` / `STOKEN` 存在过期或风控失效可能，失效时从浏览器重新获取并更新 `baidu_cookies` 即可（热更新立即生效）。
+- **挂载要求**：OpenList 中必须已正确挂载对应的百度网盘账号，且 `openlist_pan_path` 需与实际挂载路径完全一致。
+
+---
 
 ## 🐛 常见问题
 
-**Q: 转存成功但没找到文件？**
-A: 插件会自动扫描百度网盘查找文件（包括 sharelink 和日期目录），并通过时间过滤确保只匹配本次转存的文件。
+<details>
+<summary><b>Q1: 更新 Cookie 后插件仍然提示 Cookie 已过期？</b></summary>
 
-**Q: 直链提取失败？**
-A: 检查 OpenList 配置是否正确，确保百度网盘已挂载。
+请升级至 **v8.6.1+**，该版本已修复配置热更新问题，在面板保存新的 `baidu_cookies` 后下一次请求即可生效。若仍报错，请确认复制的是登录态完整的 `Cookie` 请求头且未夹带多余换行。
 
-**Q: 文件没有移动到指定目录？**
-A: 检查 OpenList 的百度网盘挂载路径是否正确。
+</details>
 
-**Q: 转存失败提示 Cookie 过期？**
-A: 重新获取百度网盘 Cookie 更新到 `baidu_cookies` 配置项。
+<details>
+<summary><b>Q2: 提示“无法解析分享页面”或转存失败？</b></summary>
 
-**Q: 转存后提取了旧文件？**
-A: v7.1+ 已通过 `server_mtime` 时间过滤解决，只匹配本次转存期间创建的文件。
+1. 确认分享链接本身未失效、提取码正确。
+2. v8.6.1 已适配百度网盘改版后的内联 JSON 分享页结构，若仍失败可检查 AstrBot 日志中的页面标题提示（如是否跳转登录页导致 Cookie 失效）。
+
+</details>
+
+<details>
+<summary><b>Q3: 转存成功但直链提取失败 / 文件没有移动到指定目录？</b></summary>
+
+- 检查 `openlist_url`、`openlist_user`、`openlist_pass` 是否填写正确，以及 AstrBot 容器能否连通 OpenList 地址。
+- 检查 `openlist_pan_path` 是否与 OpenList 中实际的百度网盘挂载路径一致（默认 `/百度`）。
+
+</details>
+
+<details>
+<summary><b>Q4: 选全部文件后提取到的直链数量少于预期，或目标目录已有同名文件怎么办？</b></summary>
+
+v8.5.2+ 已支持识别百度自动生成的重命名副本（如 `文件名_时间戳.ext`），v8.5.3+ 已修复同名文件重复输出两条直链的问题，可确保每个选中文件稳定对应一条直链。
+
+</details>
+
+<details>
+<summary><b>Q5: 群聊等待选择或确认推送时会影响其他人正常和机器人聊天吗？</b></summary>
+
+不会。v8.5.0+ 已优化消息路由：等待文件选择或 `y/n` 推送确认期间，非指令消息会**静默放行**给其他插件与对话流程处理；超过 120 秒（选择）或 60 秒（推送确认）后也会静默自动清理状态。
+
+</details>
+
+---
 
 ## 📄 更新日志
 
-### v8.5 (2026-10-03)
-- 🐛 修复 `share_info` 透传未生效：转存不再重复执行密码验证 + 页面解析 + 递归列目录（减少风控暴露）
-- 🐛 修复关闭 `show_curl_command` 后直链完全不输出的问题（现在输出不带命令的裸直链）
-- 🐛 修复提取码兜底正则过松：消息结尾的年份等 4 字符不再被误当提取码
-- 🐛 修复过期清理计数不实：只统计百度确认删除成功的数量
-- 🔒 等待文件选择 / 推送确认时不再劫持会话内其他消息（静默放行，其他插件正常响应）
-- 🔒 推送文件名消毒：路径分隔符等危险字符替换为 `_`，防止 aria2 越界写入
-- 🔒 Motrix RPC 非本机且无密钥时警告 BDUSS 明文过网
-- ⚡ 直链搜索目录收窄为文件实际父目录；分享目录递归增加 5 层深度上限
-- 🧹 7 处 cffi Session 改为 with 自动关闭；移除 `_scan_files_sync` 死参数
-- ⚠️ `curl_cffi` 下限修正为 `>=0.7.0`（`chrome120` 模拟在 0.5.x 不存在，按下限安装会全部请求失败）
+近期主要更新（完整历史请查看 [CHANGELOG.md](./CHANGELOG.md)）：
 
-### v8.4 (2026-08-14)
-- 🚀 新增推送到下载器功能（Motrix / aria2 RPC），参考"网盘直链下载助手"油猴脚本
-- 🔗 推送时自动携带 User-Agent（固定 `pan.baidu.com`，与 cURL 命令一致）和 BDUSS Cookie，下载器请求直链时与终端 cURL 效果一致，会员账号不限速下载
-- 🔀 新增 `push_mode` 三模式：`link_only` 只提取直链 / `push_only` 直接推送 / `link_and_push` 显示直链后询问是否推送（回复 y/n，60 秒超时）
-- 🔒 新增 `push_whitelist` 推送独立白名单，与 `allow_sessions` 分离
-- 🖥️ 通过 aria2 JSON-RPC（`aria2.addUri`）推送，支持 RPC 密钥与保存目录
-- 📄 直链输出优化：始终显示直链 URL，cURL 命令由 `show_curl_command` 控制
+- **v8.6.1 (2026-11-06)**：支持配置热更新（面板改 Cookie 即时生效）；兼容百度分享页改版后的内联 JSON 结构并优化解析日志。
+- **v8.6.0 (2026-10-09)**：新增大分享**目录浏览模式**（`folder_browse_threshold`）；文件选择超时改为静默清理。
+- **v8.5.4 ~ v8.5.5 (2026-10-09)**：文件选择支持范围（`1-4 7-9`）与中文数字（`一到四`）；推送确认仅认 `y`/`n` 且超时静默作废。
+- **v8.5.0 ~ v8.5.3 (2026-10-03 ~ 10-09)**：优化 `share_info` 透传减少请求风控、支持重名副本识别与去重、等待状态静默放行无关消息、Motrix 推送文件名消毒及 `curl_cffi>=0.7.0` 依赖修正。
 
-### v8.3 (2026-06-30)
-- 🛠️ 重构 `_scan_files_sync`：提取通用递归扫描函数，嵌套从 7 层降至 3 层
-- 🔧 提取 `_openlist_login_sync` 公共方法，消除重复登录代码
-- 🗑️ 删除 `_move_files_sync` 死代码和 `has_actual_dir` 死分支（净删 ~130 行）
-- ✨ 文件选择列表新增显示文件大小（自动格式化 B/KB/MB/GB/TB）
-- ⚡ Token 缓存 1 小时，减少重复登录 OpenList
-- ⚡ 时间过滤窗口从 60s 扩大到 300s
-- 🐛 修复 `openlist_pan_path` 配置项未使用的问题（3 处硬编码 `/百度` 替换）
-- 🐛 修复转存时重复列举文件的问题（透传 `share_info` 避免二次请求）
-- 🧹 移除未使用的 `_refresh_token` / `_client_id` / `_client_secret` 字段
-- 🔒 添加 `asyncio.Lock` 保护待选择状态的并发操作
-- 🔒 所有 `except Exception` 增加堆栈信息
-- 📦 添加 `curl_cffi` 依赖声明到 `requirements.txt`
-
-### v8.2 (2026-06-29)
-- ✨ 多文件选择改为先列出文件再转存选中的，未选中的不转存，节省网盘空间
-- 📝 更新文档
-
-### v8.1 (2026-06-28)
-- 🧹 移除 baidu-autosave 依赖及相关代码，仅保留内置转存模式
-- 🧹 移除 `transfer_mode`、`autosave_url`、`autosave_user`、`autosave_pass` 配置项
-- ✨ `autosave_dir` 更名为 `save_dir`
-- 📝 更新 README 文档
-
-### v8.0 (2026-06-28)
-- ✨ 新增内置转存模式：直接用百度网盘 Cookie 转存，无需部署额外服务
-- ✨ 新增 `baidu_cookies` 配置项：支持粘贴完整 Cookie 字符串，插件自动提取 BDUSS 和 STOKEN
-- ✨ 内置转存支持递归列出分享目录、分页获取子目录文件
-
-### v7.3 (2026-06-28)
-- ✨ 新增多文件选择功能：转存后如有多个文件，列出编号列表供用户选择要提取直链的文件
-- ✨ 新增 `enable_file_selection` 配置项（默认开启，关闭后恢复全部提取直链的原行为）
-- ✨ 支持多选（空格/逗号分隔）、回复 `0`/`all`/`全部`/`所有` 选择全部
-- ✨ 120 秒超时自动取消，发送新链接可取消上次选择
-
-### v7.2 (2026-06-07)
-- ✨ 新增 `allow_sessions` 安全机制：空列表默认阻止所有会话，防止凭据泄露
-- ✨ 新增插件 `logo.png`
-- 🐛 修复搜索条件过窄导致 `share/init?surl=` 链接被忽略
-- 🐛 修复多行字符串语法错误
-- 🐛 修复 `show_curl_command` 配置未生效
-- 🧹 移除未使用的 `bduss` 死代码
-
-### v7.1 (2026-06-02)
-- ✨ 新增 `server_mtime` 时间过滤，防止匹配网盘旧文件
-- ✨ 新增智能目录扫描，自动发现日期目录和 sharelink
-- ✨ 新增 `/来自Bot` 过期文件自动清理（通过 `file_retention_hours` 配置）
-- ✨ 新增 `openlist_pan_path` 配置项
-- 🐛 修复 `save_dir` 未更新导致路径显示错误
-- 🐛 修复目录删除路径错误，支持逐级清理空目录
-
-### v7.0 (2026-06-01)
-- ✨ 新增自动移动 sharelink 文件夹功能
-- ✨ 支持扫描根目录和 `/来自Bot` 目录的文件
-- 🐛 修复 OpenList API 调用方式
-- 🐛 修复 URL 编码问题
+---
 
 ## 📜 许可证
 
-MIT License
+本项目基于 [MIT License](./LICENSE) 开源。
