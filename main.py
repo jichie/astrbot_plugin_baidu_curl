@@ -1,5 +1,5 @@
 """
-百度网盘 cURL 下载助手 v8.6.1
+百度网盘直链下载助手 v8.6.1
 内置转存（BDUSS Cookie）+ refresh_token 刷新 + filemetas API 获取直链
 支持多文件时用户选择要提取直链的文件
 
