@@ -20,7 +20,7 @@
 ## 🌐 网页版直链提取联动
 
 > [!NOTE]
-> **配套网页端项目：`baidu-directlink-web`** — 仓库地址：**`[待上传 — 链接占位]`**（如 `https://github.com/jichie/baidu-directlink-web`）
+> **配套网页端项目：[baidu-directlink-web](https://github.com/jichie/baidu-directlink-web)** — 仓库地址：https://github.com/jichie/baidu-directlink-web
 
 本插件自 `v8.7.0` 起已内置与网页版直链提取站（`baidu-directlink-web`）的联动能力，适合**在不暴露百度凭证的前提下，把一次性提取能力安全地分享给朋友或临时用户**：
 
@@ -54,7 +54,7 @@
 | **百度网盘 Cookie** | 必需 | 内置转存及 Motrix 推送鉴权（自动提取 `BDUSS` / `STOKEN`） | 登录 [pan.baidu.com](https://pan.baidu.com) 获取 |
 | **OpenList / AList** | 必需（提取直链） | 挂载百度网盘以获取并刷新 `access_token`、移动目录 | [AlistGo/alist](https://github.com/AlistGo/alist) |
 | **Motrix（aria2 RPC）** | 可选 | 接收直链推送进行后台高速下载 | [Motrix](https://motrix.app/) |
-| **baidu-directlink-web** | 可选 | 配套网页版直链提取站，提供一次性验证码 Bot API（`/bdl` 联动） | 仓库待上传（链接占位） |
+| **baidu-directlink-web** | 可选 | 配套网页版直链提取站，提供一次性验证码 Bot API（`/bdl` 联动） | [jichie/baidu-directlink-web](https://github.com/jichie/baidu-directlink-web) |
 
 > [!TIP]
 > **如何获取百度网盘 Cookie？**
