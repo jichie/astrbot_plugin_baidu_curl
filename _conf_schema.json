@@ -94,5 +94,23 @@
         "hint": "如 /downloads，留空使用 Motrix 默认下载目录",
         "type": "string",
         "default": ""
+    },
+    "web_base_url": {
+        "description": "直链站地址",
+        "hint": "baidu-directlink-web 站点地址，如 http://192.168.1.100:9600。插件通过它调用 /api/bot/otp 生成一次性验证码；留空则禁用验证码功能",
+        "type": "string",
+        "default": ""
+    },
+    "web_api_key": {
+        "description": "直链站 Bot API Key",
+        "hint": "必须与网站 config.json 中的 bot_api_key 一致，否则网站返回 401；留空则禁用验证码功能",
+        "type": "string",
+        "default": ""
+    },
+    "web_site_url": {
+        "description": "直链站登录入口",
+        "hint": "生成验证码后回复给用户的网站地址（用户打开它粘贴验证码）。留空则使用 web_base_url。当插件走内网地址调 API、但用户需要用外网/域名访问网站时填写",
+        "type": "string",
+        "default": ""
     }
 }

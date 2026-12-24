@@ -6,14 +6,31 @@
 
 **发送百度网盘分享链接，自动按需转存、提取直链、生成 cURL 命令或推送至 Motrix 不限速下载**
 
-[![Version](https://img.shields.io/badge/version-v8.6.1-blue.svg)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v8.7.0-blue.svg)](./CHANGELOG.md)
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-7c3aed.svg)](https://github.com/AstrBotDevs/AstrBot)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](./requirements.txt)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 
-[✨ 核心特性](#-核心特性) · [📋 前置依赖](#-前置依赖) · [📦 安装方法](#-安装方法) · [⚙️ 配置说明](#️-配置说明) · [🚀 使用指南](#-使用指南) · [🔧 工作原理](#-工作原理) · [🐛 常见问题](#-常见问题)
+[🌐 网页版联动](#-网页版直链提取联动) · [✨ 核心特性](#-核心特性) · [📋 前置依赖](#-前置依赖) · [📦 安装方法](#-安装方法) · [⚙️ 配置说明](#️-配置说明) · [🚀 使用指南](#-使用指南) · [🔧 工作原理](#-工作原理) · [🐛 常见问题](#-常见问题)
 
 </div>
+
+---
+
+## 🌐 网页版直链提取联动
+
+> [!NOTE]
+> **配套网页端项目：`baidu-directlink-web`** — 仓库地址：**`[待上传 — 链接占位]`**（如 `https://github.com/jichie/baidu-directlink-web`）
+
+本插件自 `v8.7.0` 起已内置与网页版直链提取站（`baidu-directlink-web`）的联动能力，适合**在不暴露百度凭证的前提下，把一次性提取能力安全地分享给朋友或临时用户**：
+
+- **🎫 聊天一键发码**：在 `allow_sessions` 白名单会话中发送 `/bdl [数量] [备注]` 或包含「生成验证码」的消息，插件调用网站 Bot API（`POST /api/bot/otp`，`X-API-Key` 鉴权）生成一次性提取验证码并附带登录入口发回会话。
+- **📋 状态随时查询**：发送 `/bdl查询`（或 `/bdl 查询`）即可查看最近 10 个验证码的码值、状态（`未用` / `已用` / `已过期`）与过期时间。
+- **🔒 凭证隔离、用完即废**：百度 `BDUSS` Cookie 完全由网站端持有，验证码单次提取后自动失效，有效降低凭证泄露风险。
+- **🚀 网页端直连下载**：用户打开网页 → 选择「验证码登录」→ 粘贴验证码即可自主完成分享链接解析与文件选择，并支持一键推送至 Motrix / aria2 满速下载或直接通过 API 下载（≤100MB）。
+- **⚙️ 内外网分离**：支持通过 `web_base_url` 走内网调用 Bot API、通过 `web_site_url` 下发外网访问入口，配置修改后热更新即时生效。
+
+> 详细配置见 [直链站验证码配置](#5-直链站验证码配置可选)，指令用法见 [直链站一次性验证码](#6-直链站一次性验证码)。
 
 ---
 
@@ -25,6 +42,7 @@
 - **🚀 推送至 Motrix 下载器**：支持 `link_only` / `push_only` / `link_and_push` 三种模式；通过 aria2 JSON-RPC 推送时自动携带 `User-Agent: pan.baidu.com` 与 `BDUSS` Cookie，会员账号可实现不限速下载。
 - **📁 自动整理与过期清理**：基于 `server_mtime`（300 秒窗口）精准匹配本次转存文件并处理重名副本；自动将 `sharelink` 与日期目录整理至 `save_dir`、清理空目录，并支持按保留时长清理过期文件。
 - **🔒 安全隔离与配置热更新**：`allow_sessions` 与 `push_whitelist` 双重独立白名单；等待选择或推送确认时静默放行普通聊天；面板保存或修改配置后无需重启即刻生效。
+- **🎫 直链站一次性验证码**：内置 `baidu-directlink-web` Bot API 联动，支持 `/bdl`、`/bdl查询` 及「生成验证码」触发，会话白名单统一跟随 `allow_sessions`。
 
 ---
 
@@ -36,6 +54,7 @@
 | **百度网盘 Cookie** | 必需 | 内置转存及 Motrix 推送鉴权（自动提取 `BDUSS` / `STOKEN`） | 登录 [pan.baidu.com](https://pan.baidu.com) 获取 |
 | **OpenList / AList** | 必需（提取直链） | 挂载百度网盘以获取并刷新 `access_token`、移动目录 | [AlistGo/alist](https://github.com/AlistGo/alist) |
 | **Motrix（aria2 RPC）** | 可选 | 接收直链推送进行后台高速下载 | [Motrix](https://motrix.app/) |
+| **baidu-directlink-web** | 可选 | 配套网页版直链提取站，提供一次性验证码 Bot API（`/bdl` 联动） | 仓库待上传（链接占位） |
 
 > [!TIP]
 > **如何获取百度网盘 Cookie？**
@@ -115,6 +134,17 @@ pip install -r astrbot_plugin_baidu_curl/requirements.txt
 | `motrix_rpc_url` | `string` | `""` | Motrix aria2 JSON-RPC 地址，如 `http://127.0.0.1:16800/jsonrpc`；留空禁用推送 |
 | `motrix_rpc_token` | `string` | `""` | Motrix RPC 密钥（**非本机 RPC 强烈建议设置**，防止 `BDUSS` 明文经过网络） |
 | `motrix_download_dir` | `string` | `""` | Motrix 下载保存目录（如 `/downloads`）；留空则使用 Motrix 默认目录 |
+
+### 5. 直链站验证码配置（可选）
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :---: | :---: | :--- |
+| `web_base_url` | `string` | `""` | `baidu-directlink-web` 站点地址（如 `http://192.168.1.100:9600`）；留空则禁用验证码功能 |
+| `web_api_key` | `string` | `""` | 网站 `config.json` 中的 `bot_api_key`，用于调用 Bot API 的 `X-API-Key` 鉴权 |
+| `web_site_url` | `string` | `""` | 回复给用户的登录入口地址；留空时默认使用 `web_base_url`（适合内网调 API、外网访问入口场景） |
+
+> [!NOTE]
+> 验证码功能的会话权限**统一跟随 `allow_sessions` 白名单**，不再单独配置白名单。
 
 ---
 
@@ -237,6 +267,19 @@ curl -L -o "文件名.mp4" -H "User-Agent:pan.baidu.com" "https://d.pcs.baidu.co
 > [!NOTE]
 > **会员不限速原理**：插件通过 `aria2.addUri` 推送任务时，会自动写入固定 `User-Agent: pan.baidu.com` 与当前 `BDUSS` Cookie，使下载器以与终端 `cURL` 完全一致的鉴权请求百度直链，从而实现网盘会员不限速下载。
 
+### 6. 直链站一次性验证码
+
+配置 `web_base_url` 与 `web_api_key` 后，在 `allow_sessions` 允许的会话中可使用以下指令：
+
+| 指令 / 触发词 | 作用 |
+| :--- | :--- |
+| `/bdl` | 生成 1 个一次性提取验证码 |
+| `/bdl 3` | 生成 3 个（范围 1–10） |
+| `/bdl 3 张三用` | 生成 3 个并附备注「张三用」（最长 100 字符） |
+| `/bdl 张三用` | 生成 1 个并附备注「张三用」 |
+| `/bdl查询` 或 `/bdl 查询` | 查看最近 10 个验证码（码 / 未用·已用·已过期 / 过期时间） |
+| 消息包含「生成验证码」 | 等价 `/bdl`，支持带数量与备注（如「生成验证码 2 李四用」） |
+
 ---
 
 ## 🔧 工作原理
@@ -320,6 +363,7 @@ v8.5.2+ 已支持识别百度自动生成的重命名副本（如 `文件名_时
 
 近期主要更新（完整历史请查看 [CHANGELOG.md](./CHANGELOG.md)）：
 
+- **v8.7.0 (2026-12-24)**：合并「百度直链站验证码助手」全部功能（`/bdl`、`/bdl查询`、「生成验证码」触发），新增 `web_base_url` / `web_api_key` / `web_site_url` 热更新配置，白名单统一跟随 `allow_sessions`。
 - **v8.6.1 (2026-11-06)**：支持配置热更新（面板改 Cookie 即时生效）；兼容百度分享页改版后的内联 JSON 结构并优化解析日志。
 - **v8.6.0 (2026-10-09)**：新增大分享**目录浏览模式**（`folder_browse_threshold`）；文件选择超时改为静默清理。
 - **v8.5.4 ~ v8.5.5 (2026-10-09)**：文件选择支持范围（`1-4 7-9`）与中文数字（`一到四`）；推送确认仅认 `y`/`n` 且超时静默作废。

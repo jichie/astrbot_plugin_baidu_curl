@@ -1,8 +1,11 @@
 """
-百度网盘直链下载助手 v8.6.1
+百度网盘直链下载助手 v8.7.0
 内置转存（BDUSS Cookie）+ refresh_token 刷新 + filemetas API 获取直链
-支持多文件时用户选择要提取直链的文件
+支持多文件时用户选择要提取直链的文件，以及直链站一次性验证码生成与查询
 
+v8.7.0: 合并「百度直链站验证码助手」（astrbot_plugin_webdl）全部功能：
+/bdl [数量] [备注]、/bdl查询 及「生成验证码」触发词，会话白名单统一跟随 allow_sessions，
+且 web_base_url / web_api_key / web_site_url 均支持热更新。
 v8.6.1: 配置支持热更新（面板保存新 Cookie 立即生效，无需重载插件）；
 分享页解析兼容百度改版后的内联 JSON 数据形态。
 """
@@ -69,11 +72,18 @@ _LIVE_CONFIG_KEYS = (
     "motrix_rpc_url",
     "motrix_rpc_token",
     "motrix_download_dir",
+    "web_base_url",
+    "web_api_key",
+    "web_site_url",
 )
 
 
 class BaiduCurlPlugin(Star):
     _RE = re.compile(r"https?://pan\.baidu\.com/s/[a-zA-Z0-9_-]+")
+    _RE_OTP_TRIGGER = re.compile(r"生成验证码")
+    _OTP_TIMEOUT_SECONDS = 10
+    _OTP_MAX_CODES = 10
+    _OTP_MAX_LIST = 10
     _SELECTION_TIMEOUT = 120  # 文件选择超时时间（秒）
     _PUSH_TIMEOUT = 60  # 推送确认超时时间（秒）
     # 推送下载器时携带的 User-Agent（与插件生成的 cURL 命令一致，百度网盘会员不限速关键）
@@ -114,6 +124,12 @@ class BaiduCurlPlugin(Star):
         self.motrix_rpc_url: str = cfg.get("motrix_rpc_url", "").strip()
         self.motrix_rpc_token: str = cfg.get("motrix_rpc_token", "")
         self.motrix_download_dir: str = cfg.get("motrix_download_dir", "")
+        # ---- 直链站一次性验证码（合并自 astrbot_plugin_webdl）----
+        self.web_base_url: str = str(cfg.get("web_base_url", "") or "").strip().rstrip("/")
+        self.web_api_key: str = str(cfg.get("web_api_key", "") or "").strip()
+        self.web_site_url: str = (
+            str(cfg.get("web_site_url", "") or "").strip().rstrip("/") or self.web_base_url
+        )
 
         # ---- 配置热更新（v8.6.1）----
         # 上面 self.xxx 各属性只是初始化快照（兼容旧引用），运行时一律通过
@@ -290,6 +306,33 @@ class BaiduCurlPlugin(Star):
     def _get_motrix_download_dir(self) -> str:
         return self._cfg("motrix_download_dir", "") or ""
 
+    def _get_web_base_url(self) -> str:
+        return str(self._cfg("web_base_url", "") or "").strip().rstrip("/")
+
+    def _get_web_api_key(self) -> str:
+        return str(self._cfg("web_api_key", "") or "").strip()
+
+    def _get_web_site_url(self) -> str:
+        url = str(self._cfg("web_site_url", "") or "").strip().rstrip("/")
+        return url or self._get_web_base_url()
+
+    def _check_allow_session(self, event: AstrMessageEvent) -> tuple[bool, str | None]:
+        """检查会话是否在 allow_sessions 白名单内。
+
+        返回 (是否放行, 阻止时的提示文案或 None)。
+        白名单为空时阻止并提示；非空且不在列表内时静默阻止。
+        """
+        allow_sessions = self._get_allow_sessions()
+        if allow_sessions:
+            if event.session_id in allow_sessions:
+                return True, None
+            return False, None
+        return False, (
+            "⚠️ 插件未配置允许的会话，已自动阻止。\n"
+            "请在 设置 → allow_sessions 中添加允许的 session_id。\n"
+            "⚠️ 严禁在所有会话下开放此插件，否则可能导致百度凭据泄露！"
+        )
+
     async def terminate(self):
         pass
 
@@ -388,22 +431,28 @@ class BaiduCurlPlugin(Star):
                 return
 
         # 如果是影视转存命令，跳过（由 media_save 插件处理）
+        stripped = text.strip()
         if re.match(
-            r"^(电影|电视剧|动漫|综艺|纪录片|movie|tv|anime|动画|转存)", text.strip()
+            r"^(电影|电视剧|动漫|综艺|纪录片|movie|tv|anime|动画|转存)", stripped
         ):
+            return
+        # /bdl 与 /bdl查询 由 command 过滤器处理，避免重复响应或误触发链接解析
+        first_token = stripped.split(None, 1)[0].lower() if stripped else ""
+        if first_token in ("/bdl", "/bdl查询"):
+            return
+        # 消息包含「生成验证码」时触发直链站一次性验证码生成
+        if self._RE_OTP_TRIGGER.search(stripped):
+            if first_token.lstrip("/") in ("bdl", "bdl查询"):
+                return
+            async for msg in self._handle_otp_generate(event, stripped):
+                yield msg
             return
         if not self._RE.search(text):
             return
-        allow_sessions = self._get_allow_sessions()
-        if allow_sessions:
-            if event.session_id not in allow_sessions:
-                return
-        else:
-            yield event.plain_result(
-                "⚠️ 插件未配置允许的会话，已自动阻止。\n"
-                "请在 设置 → allow_sessions 中添加允许的 session_id。\n"
-                "⚠️ 严禁在所有会话下开放此插件，否则可能导致百度凭据泄露！"
-            )
+        allowed, warn = self._check_allow_session(event)
+        if not allowed:
+            if warn:
+                yield event.plain_result(warn)
             return
         if not self._get_baidu_cookies():
             yield event.plain_result(
@@ -2545,4 +2594,176 @@ class BaiduCurlPlugin(Star):
             return False, f"RPC 错误: {msg or data}"
         except Exception as e:
             return False, f"连接失败: {e}"
+
+    # ==================== 直链站一次性验证码（合并自 astrbot_plugin_webdl） ====================
+
+    def _otp_configured(self) -> bool:
+        return bool(self._get_web_base_url() and self._get_web_api_key())
+
+    @filter.command("bdl")
+    async def cmd_bdl(self, event: AstrMessageEvent):
+        """生成直链站一次性验证码：/bdl [数量] [备注]；/bdl 查询 等价 /bdl查询"""
+        if self._strip_otp_cmd(event.message_str).strip() == "查询":
+            async for msg in self._handle_otp_list(event):
+                yield msg
+            return
+        async for msg in self._handle_otp_generate(event, event.message_str):
+            yield msg
+
+    @filter.command("bdl查询")
+    async def cmd_bdl_list(self, event: AstrMessageEvent):
+        """查询直链站最近验证码：/bdl查询"""
+        async for msg in self._handle_otp_list(event):
+            yield msg
+
+    async def _handle_otp_generate(self, event: AstrMessageEvent, text: str):
+        """生成直链站一次性验证码：检查白名单 → 检查配置 → 解析参数 → 请求 → 回复。"""
+        allowed, warn = self._check_allow_session(event)
+        if not allowed:
+            if warn:
+                yield event.plain_result(warn)
+            return
+        if not self._otp_configured():
+            yield event.plain_result(
+                "⚠️ 直链站验证码功能未配置完成：请在设置中填写 web_base_url 和 web_api_key"
+            )
+            return
+        count, note = self._parse_otp_args(text)
+        params: dict = {"count": count}
+        if note:
+            params["note"] = note
+        body, error = await self._otp_api_call(
+            "POST", self._get_web_base_url() + "/api/bot/otp", params
+        )
+        if error:
+            yield event.plain_result(error)
+            return
+
+        codes = [str(c) for c in body.get("codes", [])]
+        ttl = self._otp_to_int(body.get("ttl_minutes"), 60)
+        tip = str(body.get("tip", "")).strip()
+        if not codes:
+            yield event.plain_result("❌ 网站返回数据异常（codes 为空）")
+            return
+        site = self._get_web_site_url().rstrip("/")
+        lines = ["━━━━━━━━━━━━━━━━", "🎫 一次性提取验证码", "━━━━━━━━━━━━━━━━"]
+        for i, code in enumerate(codes, 1):
+            lines.append(f"  {i}. {code}")
+        lines.append(f"⏱ 有效期 {ttl} 分钟 · 每码限用 1 次")
+        lines.append("")
+        lines.append("📖 使用步骤：")
+        lines.append(f"  1️⃣ 打开 {site}")
+        lines.append("  2️⃣ 选「验证码登录」")
+        lines.append("  3️⃣ 粘贴上面的验证码")
+        lines.append("  4️⃣ 粘贴网盘分享链接 → 选文件 → 提取")
+        lines.append("")
+        lines.append("🚀 提取完成后可在页面一键推送到 Motrix/aria2 满速下载，或用 API 下载（≤100MB）")
+        if tip:
+            lines.append(f"💬 {tip}")
+        yield event.plain_result("\n".join(lines))
+
+    async def _handle_otp_list(self, event: AstrMessageEvent):
+        """查询直链站最近验证码（码、状态、过期时间），最多显示 10 条。"""
+        allowed, warn = self._check_allow_session(event)
+        if not allowed:
+            if warn:
+                yield event.plain_result(warn)
+            return
+        if not self._otp_configured():
+            yield event.plain_result(
+                "⚠️ 直链站验证码功能未配置完成：请在设置中填写 web_base_url 和 web_api_key"
+            )
+            return
+        body, error = await self._otp_api_call(
+            "GET", self._get_web_base_url() + "/api/bot/otp/list"
+        )
+        if error:
+            yield event.plain_result(error)
+            return
+
+        otps = body.get("otps", [])
+        if not otps:
+            yield event.plain_result("📭 暂无验证码记录")
+            return
+        now = int(time.time())
+        shown = otps[: self._OTP_MAX_LIST]
+        lines = [f"📋 最近 {len(shown)} 个验证码："]
+        for o in shown:
+            code = str(o.get("code", ""))
+            status = self._otp_status(o, now)
+            expires_at = self._otp_to_int(o.get("expires_at"))
+            expires = (
+                time.strftime("%m-%d %H:%M", time.localtime(expires_at))
+                if expires_at
+                else "未知"
+            )
+            note = str(o.get("note", "")).strip()
+            suffix = f"（{note}）" if note else ""
+            lines.append(f"{code} | {status} | 过期 {expires}{suffix}")
+        yield event.plain_result("\n".join(lines))
+
+    @staticmethod
+    def _strip_otp_cmd(text: str) -> str:
+        """去掉开头的 bdl / bdl查询 指令词（command 过滤器可能剥离也可能保留，双保险）。"""
+        parts = text.split(None, 1)
+        if parts and parts[0].lower().lstrip("/") in ("bdl", "bdl查询"):
+            return parts[1] if len(parts) > 1 else ""
+        return text
+
+    def _parse_otp_args(self, text: str) -> tuple[int, str]:
+        """解析数量与备注，返回 (count, note)。"""
+        rest = self._strip_otp_cmd(text).replace("生成验证码", " ", 1)
+        parts = rest.split()
+        count = 1
+        note_parts: list[str] = []
+        if parts and parts[0].isdigit():
+            count = int(parts[0])
+            note_parts = parts[1:]
+        else:
+            note_parts = parts
+        count = max(1, min(self._OTP_MAX_CODES, count))
+        note = " ".join(note_parts)[:100]
+        return count, note
+
+    def _otp_headers(self) -> dict:
+        return {"X-API-Key": self._get_web_api_key()}
+
+    async def _otp_api_call(
+        self, method: str, url: str, params: dict | None = None
+    ) -> tuple[dict, str | None]:
+        """请求直链站 Bot API，返回 (body, error)。"""
+        try:
+            timeout = aiohttp.ClientTimeout(total=self._OTP_TIMEOUT_SECONDS)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.request(
+                    method, url, headers=self._otp_headers(), params=params
+                ) as resp:
+                    if resp.status == 401:
+                        return {}, "❌ API Key 不匹配：请核对网站 config.json 的 bot_api_key 与插件配置"
+                    body = await resp.json(content_type=None)
+                    if resp.status != 200:
+                        return {}, f"❌ 网站 API 异常（HTTP {resp.status}）：{body}"
+                    return (body if isinstance(body, dict) else {}), None
+        except (asyncio.TimeoutError, aiohttp.ClientError) as e:
+            logger.warning(f"直链站验证码请求失败 {url}: {e!r}")
+            return {}, f"❌ 无法连接网站 {url}，请确认网站在运行"
+        except Exception:
+            logger.exception("直链站验证码请求出现未知异常")
+            return {}, "❌ 请求网站时发生未知错误，详见 AstrBot 日志"
+
+    @staticmethod
+    def _otp_to_int(value, default: int = 0) -> int:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default
+
+    @staticmethod
+    def _otp_status(o: dict, now: int) -> str:
+        used_at = BaiduCurlPlugin._otp_to_int(o.get("used_at"))
+        if used_at:
+            return "已用"
+        if BaiduCurlPlugin._otp_to_int(o.get("expires_at")) <= now:
+            return "已过期"
+        return "未用"
 

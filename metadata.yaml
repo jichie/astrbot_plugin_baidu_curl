@@ -1,6 +1,6 @@
 name: astrbot_plugin_baidu_curl
 display_name: 百度网盘直链下载助手
-desc: 发送百度网盘分享链接，自动转存、提取直链并生成cURL下载命令。支持推送到 Motrix 下载器（携带 UA + BDUSS Cookie 实现会员不限速）。内置转存（BDUSS Cookie）、OpenList集成、文件自动整理、多文件选择。
+desc: 发送百度网盘分享链接，自动转存、提取直链并生成cURL下载命令。支持推送到 Motrix 下载器（携带 UA + BDUSS Cookie 实现会员不限速）、内置转存（BDUSS Cookie）、OpenList集成、文件自动整理、多文件选择，以及直链站一次性提取验证码生成与查询（/bdl）。
 help: |
   使用方法：
   1. 配置百度网盘 Cookie（baidu_cookies）
@@ -29,10 +29,20 @@ help: |
   - 推送时自动携带 User-Agent（pan.baidu.com，与已验证不限速的 cURL 命令一致）
     和 BDUSS Cookie，下载器请求直链时同样不限速，效果等同终端 cURL 下载
 
+  直链站一次性验证码（跟随 allow_sessions 白名单）：
+  - 配置 web_base_url、web_api_key（及可选 web_site_url）后启用
+  - /bdl             生成 1 个验证码
+  - /bdl 3           生成 3 个（1-10）
+  - /bdl 3 张三用    生成 3 个，备注「张三用」
+  - /bdl 张三用      生成 1 个，备注「张三用」
+  - /bdl查询 或 /bdl 查询  查看最近 10 个验证码（码/状态/过期时间）
+  - 直接发送包含「生成验证码」的消息也可触发（可带数量与备注）
+
   前置依赖：
   - 百度网盘 Cookie（BDUSS + STOKEN）
   - OpenList/AList：用于获取百度网盘 access_token
-version: v8.6.1
+  - （可选）baidu-directlink-web：用于一次性提取验证码 Bot API
+version: v8.7.0
 author: jichie
 repo: https://github.com/jichie/astrbot_plugin_baidu_curl
 license: MIT
@@ -43,3 +53,4 @@ tags:
   - cURL
   - Motrix
   - 推送
+  - 验证码
