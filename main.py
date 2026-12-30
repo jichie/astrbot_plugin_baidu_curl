@@ -32,11 +32,19 @@ from astrbot.core.platform.astr_message_event import AstrMessageEvent
 
 def _parse(text: str) -> dict:
     r = {"surl": "", "pwd": ""}
-    for p in [r"pan\.baidu\.com/s/([a-zA-Z0-9_-]+)", r"surl=([a-zA-Z0-9_-]+)"]:
+    for is_short_path, p in [
+        (True, r"pan\.baidu\.com/s/([a-zA-Z0-9_-]+)"),
+        (False, r"surl=([a-zA-Z0-9_-]+)"),
+    ]:
         m = re.search(p, text)
         if m:
             s = m.group(1)
-            if len(s) > 1 and s[0] == "1":
+            # 百度短链前缀：传统为 1（/s/1xxx），新版/订阅分享出现 5（/s/5xxx，23 位）
+            # /share/verify 与 /s/1{surl} 均要求使用去掉该前缀后的真实 surl
+            if len(s) > 1 and (
+                s[0] == "1"
+                or (is_short_path and len(s) == 23 and s[0].isdigit())
+            ):
                 s = s[1:]
             r["surl"] = s
             break
@@ -1630,6 +1638,31 @@ class BaiduCurlPlugin(Star):
             return {"success": False, "error": str(e)}
 
     @staticmethod
+    def _cffi_request(session, method: str, url: str, **kwargs):
+        """发起 curl_cffi 请求；遇 curl(61) 解压失败时自动改用 Accept-Encoding: identity 重试。
+
+        百度网盘部分响应（如失效分享的 404 页）会在请求头含压缩编码时返回
+        错误的 Content-Encoding（实际响应体未压缩），导致 libcurl 报
+        curl: (61) Error while processing content unencoding: incorrect header check。
+        """
+        try:
+            return session.request(method, url, **kwargs)
+        except Exception as e:
+            err_code = getattr(e, "code", None)
+            err_msg = str(e)
+            if err_code == 61 or "curl: (61)" in err_msg or "content unencoding" in err_msg.lower():
+                logger.warning(f"[curl] 解压失败 (code={err_code})，改用 Accept-Encoding: identity 重试: {url}")
+                req_kwargs = dict(kwargs)
+                headers = dict(req_kwargs.get("headers") or {})
+                for k in list(headers):
+                    if k.lower() == "accept-encoding":
+                        del headers[k]
+                headers["Accept-Encoding"] = "identity"
+                req_kwargs["headers"] = headers
+                return session.request(method, url, **req_kwargs)
+            raise
+
+    @staticmethod
     def _parse_cookie_string(cookie_str: str) -> dict:
         """解析 Cookie 字符串为字典，如 'BDUSS=xxx; STOKEN=yyy' -> {BDUSS: xxx, STOKEN: yyy}"""
         cookies = {}
@@ -1832,7 +1865,9 @@ class BaiduCurlPlugin(Star):
                     }
                     data = {"pwd": pwd, "vcode": "", "vcode_str": ""}
                     headers = {"Referer": init_url}
-                    resp = s.post(
+                    resp = self._cffi_request(
+                        s,
+                        "POST",
                         "https://pan.baidu.com/share/verify",
                         params=params,
                         data=data,
@@ -1849,7 +1884,9 @@ class BaiduCurlPlugin(Star):
 
                 # ---- 步骤2: 访问分享页面，解析文件列表 ----
                 logger.info(f"[builtin] 访问分享页面: {share_url}")
-                resp = s.get(share_url, timeout=15)
+                resp = self._cffi_request(s, "GET", share_url, timeout=15)
+                if resp.status_code == 404:
+                    return {"success": False, "error": "分享链接不存在或已失效 (HTTP 404)"}
                 html = resp.text
 
                 shared_data, parse_err = self._extract_share_data(html)
@@ -2041,7 +2078,9 @@ class BaiduCurlPlugin(Star):
                         "clienttype": "0",
                         "app_id": "250528",
                     }
-                    s.post(
+                    self._cffi_request(
+                        s,
+                        "POST",
                         "https://pan.baidu.com/share/verify",
                         params=params,
                         data={"pwd": pwd, "vcode": "", "vcode_str": ""},
@@ -2075,7 +2114,9 @@ class BaiduCurlPlugin(Star):
                 }
 
                 logger.info(f"[builtin] 转存到 {save_dir}")
-                resp = s.post(
+                resp = self._cffi_request(
+                    s,
+                    "POST",
                     "https://pan.baidu.com/share/transfer",
                     params=transfer_params,
                     data=transfer_data,
@@ -2143,7 +2184,9 @@ class BaiduCurlPlugin(Star):
                 "app_id": "250528",
             }
             try:
-                resp = session.get(
+                resp = self._cffi_request(
+                    session,
+                    "GET",
                     "https://pan.baidu.com/share/list",
                     params=params,
                     timeout=15,
@@ -2167,7 +2210,7 @@ class BaiduCurlPlugin(Star):
     def _get_bdstoken(self, session) -> str:
         """从百度网盘首页获取当前用户的 bdstoken"""
         try:
-            resp = session.get("https://pan.baidu.com/disk/home", timeout=15)
+            resp = self._cffi_request(session, "GET", "https://pan.baidu.com/disk/home", timeout=15)
             html = resp.text
             m = re.search(r'bdstoken["\':\s]+([0-9a-f]{32})', html)
             if m:
